@@ -20,7 +20,7 @@ export default async function CapturePage({ params }: { params: { pointCode: str
 
   const session = await prisma.deviceSession.findUnique({
     where: { token },
-    include: { game: true },
+    include: { game: true, team: { select: { id: true, name: true, color: true } } },
   });
 
   if (!session) notFound();
@@ -31,12 +31,20 @@ export default async function CapturePage({ params }: { params: { pointCode: str
 
   if (!point) notFound();
 
+  const lastCapture = await prisma.capture.findFirst({
+    where: { pointId: point.id },
+    orderBy: { capturedAt: 'desc' },
+    include: { team: { select: { id: true, name: true, color: true } } },
+  });
+
   return (
     <CaptureClient
       pointCode={params.pointCode}
       pointName={point.name}
       testMode={session.game.testMode}
       gameSlug={session.game.slug}
+      currentTeam={{ id: session.teamId, name: session.team.name, color: session.team.color }}
+      owner={lastCapture ? { id: lastCapture.team.id, name: lastCapture.team.name, color: lastCapture.team.color } : null}
     />
   );
 }

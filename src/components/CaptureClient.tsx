@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Result = {
   ok: boolean;
@@ -12,19 +12,36 @@ type Result = {
   error?: string;
 };
 
+type Team = { id: string; name: string; color: string };
+
 export default function CaptureClient({
   pointCode,
   pointName,
   testMode,
   gameSlug,
+  currentTeam,
+  owner: initialOwner,
 }: {
   pointCode: string;
   pointName: string;
   testMode: boolean;
   gameSlug: string;
+  currentTeam: Team;
+  owner: Team | null;
 }) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const [owner, setOwner] = useState<Team | null>(initialOwner);
+  const [mapOpen, setMapOpen] = useState(false);
+
+  useEffect(() => {
+    const channel = new BroadcastChannel(`capture-game-${gameSlug}`);
+    channel.onmessage = (event: MessageEvent<{ type: string }>) => {
+      if (event.data.type === 'pong') setMapOpen(true);
+    };
+    channel.postMessage({ type: 'ping' });
+    return () => channel.close();
+  }, [gameSlug]);
 
   async function submitCapture(position?: GeolocationPosition) {
     const response = await fetch(`/api/capture/${pointCode}`, {
@@ -42,6 +59,7 @@ export default function CaptureClient({
     });
     const data = (await response.json()) as Result;
     setResult(response.ok ? { ...data, ok: true } : { ...data, ok: false });
+    if (response.ok) setOwner(currentTeam);
     setLoading(false);
   }
 
@@ -73,24 +91,39 @@ export default function CaptureClient({
   return (
     <div className="page">
       <div className="panel capture-card grid">
-        <h1>Zabrat bod: {pointName}</h1>
-        <p className="muted">Zabrání potvrďte pouze tehdy, když jste fyzicky u tohoto QR kódu.</p>
+        <h1>Obsadit: {pointName}</h1>
+        <p className="muted">Obsazení potvrďte pouze tehdy, když jste fyzicky u tohoto QR kódu.</p>
         {testMode && <p className="badge">Testovací režim – GPS se nebude kontrolovat</p>}
 
-        <button onClick={capture} disabled={loading}>
-          {loading ? (testMode ? 'Zabírám…' : 'Kontroluji GPS…') : 'Potvrdit zabrání'}
-        </button>
+        {owner ? (
+          <p>
+            Aktuálně drží: <strong style={{ color: owner.color }}>{owner.name}</strong>
+          </p>
+        ) : (
+          <p className="muted">Bod je neutrální.</p>
+        )}
+
+        {owner?.id === currentTeam.id ? (
+          <p className="muted">Váš tým tento bod již drží.</p>
+        ) : (
+          <button onClick={capture} disabled={loading}>
+            {loading ? (testMode ? 'Obsazuji…' : 'Kontroluji GPS…') : 'Potvrdit obsazení'}
+          </button>
+        )}
 
         {result?.ok && (
           <div className="success">
-            <strong>Zabráno!</strong> Bod {result.point?.name} nyní patří týmu {result.team?.name}. Vzdálenost:{' '}
+            <strong>Obsazeno!</strong> {result.point?.name} nyní patří týmu {result.team?.name}. Vzdálenost:{' '}
             {result.distanceMeters} m.
           </div>
         )}
 
-        {result && !result.ok && <div className="error">{result.error ?? 'Zabrání se nezdařilo.'}</div>}
+        {result && !result.ok && <div className="error">{result.error ?? 'Obsazení se nezdařilo.'}</div>}
 
-        <Link href={`/games/${gameSlug}`}>Zpět na mapu</Link>
+        {mapOpen
+          ? <button onClick={() => window.close()}>Zavřít</button>
+          : <Link href={`/games/${gameSlug}`}>Zpět na mapu</Link>
+        }
       </div>
     </div>
   );

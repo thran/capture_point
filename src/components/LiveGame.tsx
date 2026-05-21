@@ -64,6 +64,14 @@ export default function LiveGame({ slug, initialState }: { slug: string; initial
   const [state, setState] = useState(initialState);
 
   useEffect(() => {
+    const channel = new BroadcastChannel(`capture-game-${slug}`);
+    channel.onmessage = (event: MessageEvent<{ type: string }>) => {
+      if (event.data.type === 'ping') channel.postMessage({ type: 'pong' });
+    };
+    return () => channel.close();
+  }, [slug]);
+
+  useEffect(() => {
     let controller = new AbortController();
 
     const load = async () => {
