@@ -79,9 +79,14 @@ export default async function AdminPage() {
 
   return (
     <div className="page grid">
-      <header className="panel">
-        <h1>Administrace her</h1>
-        <p className="muted">Vytváření a správa her, týmů, bodů a QR kódů.</p>
+      <header className="panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h1 style={{ margin: 0 }}>Administrace her</h1>
+          <p className="muted">Vytváření a správa her, týmů, bodů a QR kódů.</p>
+        </div>
+        <form action="/api/admin/logout" method="POST">
+          <button type="submit">Odhlásit se</button>
+        </form>
       </header>
 
       <section className="panel">
