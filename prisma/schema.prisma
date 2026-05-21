@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Game {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  startsAt  DateTime
+  endsAt    DateTime
+  status    String   @default("DRAFT")
+  testMode  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teams     Team[]
+  sessions  DeviceSession[]
+  points    CapturePoint[]
+  captures  Capture[]
+  triplets  PointTriplet[]
+  moments   ScoringMoment[]
+}
+
+model Team {
+  id        String   @id @default(cuid())
+  gameId    String
+  name      String
+  color     String
+  joinToken String   @unique
+  createdAt DateTime @default(now())
+
+  game         Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  sessions     DeviceSession[]
+  captures     Capture[]
+  momentAwards ScoringMomentAward[]
+
+  @@index([gameId])
+}
+
+model DeviceSession {
+  id         String   @id @default(cuid())
+  gameId     String
+  teamId     String
+  token      String   @unique
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  game       Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  team       Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  captures   Capture[]
+
+  @@index([gameId])
+  @@index([teamId])
+}
+
+model CapturePoint {
+  id           String   @id @default(cuid())
+  gameId       String
+  name         String
+  description  String?
+  code         String
+  latitude     Float
+  longitude    Float
+  radiusMeters Float    @default(25)
+  value        Float    @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  game         Game           @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  triplets     PointTriplet[]
+  captures     Capture[]
+
+  @@unique([gameId, code])
+  @@index([gameId])
+}
+
+model PointTriplet {
+  id             String   @id @default(cuid())
+  gameId         String
+  name           String
+  bonusPerMinute Float    @default(5)
+  createdAt      DateTime @default(now())
+
+  game           Game           @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  points         CapturePoint[]
+
+  @@index([gameId])
+}
+
+model Capture {
+  id              String   @id @default(cuid())
+  gameId          String
+  pointId         String
+  teamId          String
+  deviceSessionId String
+  capturedAt      DateTime @default(now())
+  latitude        Float
+  longitude       Float
+  accuracyMeters  Float
+  distanceMeters  Float
+
+  game            Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  point           CapturePoint @relation(fields: [pointId], references: [id], onDelete: Cascade)
+  team            Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  deviceSession   DeviceSession @relation(fields: [deviceSessionId], references: [id], onDelete: Cascade)
+
+  @@index([gameId])
+  @@index([pointId, capturedAt])
+  @@index([teamId])
+}
+
+model ScoringMoment {
+  id          String   @id @default(cuid())
+  gameId      String
+  name        String
+  scheduledAt DateTime
+  multiplier  Float    @default(1)
+  triggeredAt DateTime?
+  createdAt   DateTime @default(now())
+
+  game        Game                 @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  awards      ScoringMomentAward[]
+
+  @@index([gameId])
+}
+
+model ScoringMomentAward {
+  id       String @id @default(cuid())
+  momentId String
+  teamId   String
+  points   Float
+
+  moment   ScoringMoment @relation(fields: [momentId], references: [id], onDelete: Cascade)
+  team     Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([momentId])
+}
