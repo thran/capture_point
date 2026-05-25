@@ -14,7 +14,11 @@ model Game {
   startsAt  DateTime
   endsAt    DateTime
   status    String   @default("DRAFT")
-  testMode  Boolean  @default(false)
+  testMode         Boolean  @default(false)
+  showCaptureLinks Boolean  @default(false)
+  hideScore        Boolean  @default(false)
+  message          String   @default("")
+  fightTypes       String   @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

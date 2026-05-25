@@ -2,8 +2,11 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Zabírání bodů',
-  description: 'Nástroj pro venkovní hru se zabíráním bodů přes QR kódy',
+  title: {
+    default: 'Hra',
+    template: '%s',
+  },
+  description: 'Nástroj pro venkovní hru s obsazováním bodů přes QR kódky',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

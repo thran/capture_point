@@ -1,6 +1,7 @@
 'use client';
 
 import { ChangeEvent, FormEvent, useRef, useState, useTransition } from 'react';
+import Toast from './Toast';
 
 type WaypointPreview = {
   name: string;
@@ -32,6 +33,7 @@ export default function GpxImportForm({ action, gameId, slug }: GpxImportFormPro
   const [waypoints, setWaypoints] = useState<WaypointPreview[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [toastVisible, setToastVisible] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
   function handleFile(event: ChangeEvent<HTMLInputElement>) {
@@ -54,10 +56,13 @@ export default function GpxImportForm({ action, gameId, slug }: GpxImportFormPro
       setWaypoints([]);
       setFileName(null);
       formRef.current?.reset();
+      setToastVisible(true);
+      setTimeout(() => setToastVisible(false), 2000);
     });
   }
 
   return (
+    <>
     <form ref={formRef} className="grid" onSubmit={handleSubmit}>
       <input type="hidden" name="gameId" value={gameId} />
       <input type="hidden" name="slug" value={slug} />
@@ -97,5 +102,7 @@ export default function GpxImportForm({ action, gameId, slug }: GpxImportFormPro
         {isPending ? 'Importuji…' : `Importovat ${waypoints.length > 0 ? `${waypoints.length} bodů` : 'body'}`}
       </button>
     </form>
+    {toastVisible && <Toast message="Body importovány" />}
+    </>
   );
 }

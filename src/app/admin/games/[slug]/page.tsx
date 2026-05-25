@@ -1,10 +1,12 @@
 import Link from 'next/link';
-import QRCode from 'qrcode';
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import DateTime24Input from '@/components/DateTime24Input';
+import dynamic from 'next/dynamic';
 import GpxImportForm from '@/components/GpxImportForm';
-import PointCreateForm from '@/components/PointCreateForm';
+const PointCreateForm = dynamic(() => import('@/components/PointCreateForm'), { ssr: false });
+const PointEditForm = dynamic(() => import('@/components/PointEditForm'), { ssr: false });
+import ToastForm from '@/components/ToastForm';
 import { formatCzechDateTime, parseDateTimeLocalValue, toDateTimeLocalValue } from '@/lib/date-time';
 import { prisma } from '@/lib/db';
 import { randomToken } from '@/lib/session';
@@ -67,6 +69,9 @@ async function updateGame(formData: FormData) {
       endsAt: parseDateTimeLocalValue(String(formData.get('endsAt'))),
       status: String(formData.get('status') || 'DRAFT'),
       testMode: formData.get('testMode') === 'on',
+      showCaptureLinks: formData.get('showCaptureLinks') === 'on',
+      hideScore: formData.get('hideScore') === 'on',
+      fightTypes: String(formData.get('fightTypes') ?? '').trim(),
     },
   });
 
@@ -76,6 +81,18 @@ async function updateGame(formData: FormData) {
 
   if (slug !== originalSlug) redirect(`/admin/games/${slug}`);
   revalidatePath(`/admin/games/${slug}`);
+}
+
+async function updateMessage(formData: FormData) {
+  'use server';
+  const gameId = String(formData.get('gameId'));
+  const slug = String(formData.get('slug'));
+  await prisma.game.update({
+    where: { id: gameId },
+    data: { message: String(formData.get('message') ?? '').trim() },
+  });
+  revalidatePath(`/admin/games/${slug}`);
+  revalidatePath(`/games/${slug}`);
 }
 
 async function createTeam(formData: FormData) {
@@ -275,7 +292,6 @@ export default async function AdminGamePage({ params }: { params: { slug: string
     include: {
       teams: { orderBy: { createdAt: 'asc' } },
       points: { orderBy: { name: 'asc' } },
-      captures: { orderBy: { capturedAt: 'desc' }, take: 20, include: { team: true, point: true } },
       triplets: { include: { points: { orderBy: { name: 'asc' } } }, orderBy: { createdAt: 'asc' } },
       moments: { include: { awards: { include: { team: true } } }, orderBy: { scheduledAt: 'asc' } },
     },
@@ -283,13 +299,10 @@ export default async function AdminGamePage({ params }: { params: { slug: string
 
   if (!game) notFound();
 
-  const teamQr = await Promise.all(
-    game.teams.map(async (team) => ({
-      team,
-      url: `${appUrl()}/games/${game.slug}/join/${team.joinToken}`,
-      qr: await QRCode.toDataURL(`${appUrl()}/games/${game.slug}/join/${team.joinToken}`),
-    })),
-  );
+  const teamUrls = game.teams.map((team) => ({
+    team,
+    url: `${appUrl()}/games/${game.slug}/join/${team.joinToken}`,
+  }));
 
   const otherGames = await prisma.game.findMany({
     where: { id: { not: game.id } },
@@ -297,22 +310,23 @@ export default async function AdminGamePage({ params }: { params: { slug: string
     select: { id: true, name: true },
   });
 
-  const pointQr = await Promise.all(
-    game.points.map(async (point) => ({
-      point,
-      url: `${appUrl()}/capture/${point.code}`,
-      qr: await QRCode.toDataURL(`${appUrl()}/capture/${point.code}`),
-    })),
-  );
+  const pointUrls = game.points.map((point) => ({
+    point,
+    url: `${appUrl()}/capture/${point.code}`,
+  }));
 
   return (
     <div className="page grid">
+
+      {/* Game details */}
       <header className="panel">
         <p className="muted"><Link href="/admin">← Zpět na seznam her</Link></p>
         <h1>Administrace: {game.name}</h1>
         <p className="muted">
           Veřejná mapa: <a href={`/games/${game.slug}`}>/games/{game.slug}</a> · Stav: {statusLabel(game.status)} · Čas: {formatCzechDateTime(game.startsAt)}–{formatCzechDateTime(game.endsAt)}
           {game.testMode ? ' · Testovací režim' : ''}
+          {game.showCaptureLinks ? ' · Odkazy v mapě' : ''}
+          {game.hideScore ? ' · Skryté skóre' : ''}
         </p>
         <p className="muted">
           Tisknout: <a href={`/admin/games/${game.slug}/print/points`} target="_blank">QR body</a> · <a href={`/admin/games/${game.slug}/print/teams`} target="_blank">QR týmy</a>
@@ -320,8 +334,23 @@ export default async function AdminGamePage({ params }: { params: { slug: string
       </header>
 
       <section className="panel">
+        <h2>Zpráva hráčům</h2>
+        <ToastForm action={updateMessage} message="Zpráva uložena" className="grid">
+          <input type="hidden" name="gameId" value={game.id} />
+          <input type="hidden" name="slug" value={game.slug} />
+          <textarea
+            name="message"
+            placeholder="Prázdná zpráva = nic se nezobrazí. Vyplňte text a uložte pro zobrazení banneru na mapové stránce."
+            defaultValue={game.message}
+            rows={3}
+          />
+          <button>Uložit zprávu</button>
+        </ToastForm>
+      </section>
+
+      <section className="panel">
         <h2>Upravit hru</h2>
-        <form action={updateGame} className="grid">
+        <ToastForm action={updateGame} message="Hra uložena" className="grid">
           <input type="hidden" name="gameId" value={game.id} />
           <input type="hidden" name="originalSlug" value={game.slug} />
           <input name="name" placeholder="Název hry" defaultValue={game.name} required />
@@ -346,112 +375,55 @@ export default async function AdminGamePage({ params }: { params: { slug: string
             <input name="testMode" type="checkbox" defaultChecked={game.testMode} />
             <span>Testovací režim – ignorovat GPS kontroly</span>
           </label>
+          <label className="checkbox-row">
+            <input name="showCaptureLinks" type="checkbox" defaultChecked={game.showCaptureLinks} />
+            <span>Zobrazit odkaz na zabírání v mapě</span>
+          </label>
+          <label className="checkbox-row">
+            <input name="hideScore" type="checkbox" defaultChecked={game.hideScore} />
+            <span>Skrýt tabulku skóre na mapové stránce</span>
+          </label>
+          <label className="grid">
+            <span>Druhy boje (oddělené čárkou)</span>
+            <input name="fightTypes" placeholder="např. Nůžky, Kámen, Papír" defaultValue={game.fightTypes} />
+          </label>
           <button>Uložit hru</button>
-        </form>
+        </ToastForm>
       </section>
 
-      <section className="grid two-col">
-        <div className="panel">
-          <h2>Vytvořit tým</h2>
-          <form action={createTeam} className="grid">
-            <input type="hidden" name="gameId" value={game.id} />
-            <input type="hidden" name="slug" value={game.slug} />
-            <input name="name" placeholder="Název týmu" required />
-            <input name="color" type="color" defaultValue="#22c55e" />
-            <button>Vytvořit tým</button>
-          </form>
-        </div>
-
-        <div className="panel">
-          <h2>Vytvořit bod</h2>
-          <PointCreateForm
-            action={createPoint}
-            gameId={game.id}
-            slug={game.slug}
-            existingPoints={game.points.map((point) => ({
-              id: point.id,
-              name: point.name,
-              latitude: point.latitude,
-              longitude: point.longitude,
-            }))}
-            defaultRadius={25}
-            defaultValue={1}
-          />
-        </div>
-
-      </section>
-
-      <section className="panel">
-        <h2>Týmy</h2>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
-          {teamQr.map(({ team, url, qr }) => (
-            <div key={team.id} className="panel grid">
-              <h3 style={{ color: team.color }}>{team.name}</h3>
-              <form action={updateTeam} className="grid">
-                <input type="hidden" name="teamId" value={team.id} />
-                <input type="hidden" name="slug" value={game.slug} />
-                <input name="name" placeholder="Název týmu" defaultValue={team.name} required />
-                <input name="color" type="color" defaultValue={team.color} />
-                <button>Uložit tým</button>
-              </form>
-              <div>
-                <img src={qr} alt={`QR pro připojení k týmu ${team.name}`} width={160} height={160} />
-                <p className="muted" style={{ overflowWrap: 'anywhere' }}>{url}</p>
-              </div>
-            </div>
-          ))}
-          {teamQr.length === 0 && <p className="muted">Zatím není vytvořený žádný tým.</p>}
-        </div>
-      </section>
-
+      {/* Points */}
       <section className="panel">
         <h2>Body</h2>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-          {pointQr.map(({ point, url, qr }) => (
+          {pointUrls.map(({ point, url }) => (
             <div key={point.id} className="panel grid">
               <h3>{point.name}</h3>
-              <form action={updatePoint} className="grid">
-                <input type="hidden" name="pointId" value={point.id} />
-                <input type="hidden" name="slug" value={game.slug} />
-                <input name="name" placeholder="Název bodu" defaultValue={point.name} required />
-                <textarea name="description" placeholder="Krátký popis (volitelné)" defaultValue={point.description ?? ''} rows={2} />
-                <input name="latitude" placeholder="Zeměpisná šířka" defaultValue={point.latitude} required />
-                <input name="longitude" placeholder="Zeměpisná délka" defaultValue={point.longitude} required />
-                <input name="radiusMeters" placeholder="Dosah v metrech" defaultValue={point.radiusMeters} />
-                <input name="value" placeholder="Hodnota skóre / minuta" defaultValue={point.value} />
-                <button>Uložit bod</button>
-              </form>
-              <div>
-                <img src={qr} alt={`QR pro zabrání bodu ${point.name}`} width={160} height={160} />
-                <p className="muted" style={{ overflowWrap: 'anywhere' }}>{url}</p>
-                <p className="muted">{point.latitude}, {point.longitude} · {point.radiusMeters} m</p>
-              </div>
+              <PointEditForm
+                action={updatePoint}
+                pointId={point.id}
+                slug={game.slug}
+                name={point.name}
+                description={point.description}
+                latitude={point.latitude}
+                longitude={point.longitude}
+                radiusMeters={point.radiusMeters}
+                value={point.value}
+              />
+              <p className="muted" style={{ overflowWrap: 'anywhere', fontSize: '0.8rem' }}>{url}</p>
             </div>
           ))}
-          {pointQr.length === 0 && <p className="muted">Zatím není vytvořený žádný bod.</p>}
+          {pointUrls.length === 0 && <p className="muted">Zatím není vytvořený žádný bod.</p>}
         </div>
       </section>
 
-      <section className="panel">
-        <h2>Poslední zabrání</h2>
-        <div className="list">
-          {game.captures.map((capture) => (
-            <div className="row" key={capture.id}>
-              <span>{capture.point.name} → <strong style={{ color: capture.team.color }}>{capture.team.name}</strong></span>
-              <span className="muted">{formatCzechDateTime(capture.capturedAt)} · {Math.round(capture.distanceMeters)} m</span>
-            </div>
-          ))}
-          {game.captures.length === 0 && <p className="muted">Zatím žádná zabrání.</p>}
-        </div>
-      </section>
-
+      {/* Triplets */}
       <section className="panel">
         <h2>Trojice bodů</h2>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
           {game.triplets.map((triplet) => (
             <div key={triplet.id} className="panel grid">
               <h3>{triplet.name}</h3>
-              <form action={updateTriplet} className="grid">
+              <ToastForm action={updateTriplet} message="Trojice uložena" className="grid">
                 <input type="hidden" name="tripletId" value={triplet.id} />
                 <input type="hidden" name="slug" value={game.slug} />
                 <input name="name" placeholder="Název trojice" defaultValue={triplet.name} required />
@@ -471,12 +443,12 @@ export default async function AdminGamePage({ params }: { params: { slug: string
                   </label>
                 ))}
                 <button>Uložit trojici</button>
-              </form>
+              </ToastForm>
             </div>
           ))}
           <div className="panel grid">
             <h3>Nová trojice</h3>
-            <form action={createTriplet} className="grid">
+            <ToastForm action={createTriplet} message="Trojice vytvořena" className="grid">
               <input type="hidden" name="gameId" value={game.id} />
               <input type="hidden" name="slug" value={game.slug} />
               <input name="name" placeholder="Název trojice" required />
@@ -485,11 +457,12 @@ export default async function AdminGamePage({ params }: { params: { slug: string
                 <input name="bonusPerMinute" type="number" min={0} step={1} defaultValue={5} required />
               </label>
               <button>Vytvořit trojici</button>
-            </form>
+            </ToastForm>
           </div>
         </div>
       </section>
 
+      {/* Moments */}
       <section className="panel">
         <h2>Okamžiky hodnocení</h2>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
@@ -518,7 +491,7 @@ export default async function AdminGamePage({ params }: { params: { slug: string
           ))}
           <div className="panel grid">
             <h3>Nový okamžik</h3>
-            <form action={createMoment} className="grid">
+            <ToastForm action={createMoment} message="Okamžik vytvořen" className="grid">
               <input type="hidden" name="gameId" value={game.id} />
               <input type="hidden" name="slug" value={game.slug} />
               <input name="name" placeholder="Název okamžiku" required />
@@ -531,35 +504,90 @@ export default async function AdminGamePage({ params }: { params: { slug: string
                 <input name="multiplier" type="number" min={0} step={0.1} defaultValue={1} required />
               </label>
               <button>Vytvořit okamžik</button>
-            </form>
+            </ToastForm>
           </div>
         </div>
       </section>
 
+      {/* Teams */}
       <section className="panel">
-        <h2>Importovat body z GPX</h2>
-        <GpxImportForm action={importPoints} gameId={game.id} slug={game.slug} />
-      </section>
-
-      {otherGames.length > 0 && (
-        <section className="panel">
-          <h2>Zkopírovat body z jiné hry</h2>
-          <form action={copyPointsFromGame} className="grid">
+        <h2>Týmy</h2>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+          {teamUrls.map(({ team, url }) => (
+            <div key={team.id} className="panel grid">
+              <h3 style={{ color: team.color }}>{team.name}</h3>
+              <ToastForm action={updateTeam} message="Tým uložen" className="grid">
+                <input type="hidden" name="teamId" value={team.id} />
+                <input type="hidden" name="slug" value={game.slug} />
+                <input name="name" placeholder="Název týmu" defaultValue={team.name} required />
+                <input name="color" type="color" defaultValue={team.color} />
+                <button>Uložit tým</button>
+              </ToastForm>
+              <p className="muted" style={{ overflowWrap: 'anywhere', fontSize: '0.8rem' }}>{url}</p>
+            </div>
+          ))}
+          {teamUrls.length === 0 && <p className="muted">Zatím není vytvořený žádný tým.</p>}
+        </div>
+        <div className="panel grid" style={{ marginTop: '1rem' }}>
+          <h3>Nový tým</h3>
+          <ToastForm action={createTeam} message="Tým vytvořen" className="grid">
             <input type="hidden" name="gameId" value={game.id} />
             <input type="hidden" name="slug" value={game.slug} />
-            <label className="grid">
-              <span>Zdrojová hra</span>
-              <select name="sourceGameId">
-                {otherGames.map((g) => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
-                ))}
-              </select>
-            </label>
-            <button>Zkopírovat body</button>
-          </form>
-          <p className="muted" style={{ fontSize: '0.85rem', marginTop: '0.5rem' }}>Zkopíruje všechny body ze zvolené hry se stejnými kódy – QR kódy budou fungovat pro obě hry.</p>
-        </section>
-      )}
+            <input name="name" placeholder="Název týmu" required />
+            <input name="color" type="color" defaultValue="#22c55e" />
+            <button>Vytvořit tým</button>
+          </ToastForm>
+        </div>
+      </section>
+
+      {/* New point */}
+      <section className="panel">
+        <h2>Přidat body</h2>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+          <div className="panel grid">
+            <h3>Nový bod</h3>
+            <PointCreateForm
+              action={createPoint}
+              gameId={game.id}
+              slug={game.slug}
+              existingPoints={game.points.map((point) => ({
+                id: point.id,
+                name: point.name,
+                latitude: point.latitude,
+                longitude: point.longitude,
+              }))}
+              defaultRadius={25}
+              defaultValue={1}
+            />
+          </div>
+
+          <div className="panel grid">
+            <h3>Import z GPX</h3>
+            <GpxImportForm action={importPoints} gameId={game.id} slug={game.slug} />
+          </div>
+
+          {otherGames.length > 0 && (
+            <div className="panel grid">
+              <h3>Kopie z jiné hry</h3>
+              <ToastForm action={copyPointsFromGame} message="Body zkopírovány" className="grid">
+                <input type="hidden" name="gameId" value={game.id} />
+                <input type="hidden" name="slug" value={game.slug} />
+                <label className="grid">
+                  <span>Zdrojová hra</span>
+                  <select name="sourceGameId">
+                    {otherGames.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <button>Zkopírovat body</button>
+              </ToastForm>
+              <p className="muted" style={{ fontSize: '0.85rem' }}>Zkopíruje body ze zvolené hry se stejnými kódy – QR kódy budou fungovat pro obě hry.</p>
+            </div>
+          )}
+        </div>
+      </section>
+
     </div>
   );
 }

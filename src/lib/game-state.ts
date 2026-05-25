@@ -130,6 +130,10 @@ async function fetchGameState(slug: string) {
       endsAt: game.endsAt.toISOString(),
       status: game.status,
       testMode: game.testMode,
+      showCaptureLinks: game.showCaptureLinks,
+      hideScore: game.hideScore,
+      message: game.message,
+      fightTypes: game.fightTypes.split(',').map((s) => s.trim()).filter(Boolean),
     },
     points: mappedPoints,
     triplets: game.triplets.map((triplet) => {

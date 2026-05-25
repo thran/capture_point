@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState, useTransition } from 'react';
+import Toast from './Toast';
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon, latLngBounds } from 'leaflet';
 
@@ -63,6 +64,8 @@ export default function PointCreateForm({
   const [selected, setSelected] = useState<LatLng | null>(null);
   const [radius, setRadius] = useState<number>(defaultRadius);
   const [triedSubmit, setTriedSubmit] = useState(false);
+  const [isPending, startTransition] = useTransition();
+  const [toastVisible, setToastVisible] = useState(false);
 
   const fallbackCenter: [number, number] = existingPoints.length
     ? [existingPoints[0].latitude, existingPoints[0].longitude]
@@ -91,14 +94,24 @@ export default function PointCreateForm({
   );
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!selected) {
-      event.preventDefault();
       setTriedSubmit(true);
+      return;
     }
+    const formData = new FormData(event.currentTarget);
+    startTransition(async () => {
+      await action(formData);
+      setSelected(null);
+      setTriedSubmit(false);
+      setToastVisible(true);
+      setTimeout(() => setToastVisible(false), 2000);
+    });
   }
 
   return (
-    <form action={action} className="grid" onSubmit={handleSubmit}>
+    <>
+    <form className="grid" onSubmit={handleSubmit}>
       <input type="hidden" name="gameId" value={gameId} />
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="latitude" value={selected ? selected.latitude : ''} readOnly />
@@ -176,8 +189,10 @@ export default function PointCreateForm({
         <input name="value" type="number" min={0} step={1} defaultValue={defaultValue} required />
       </label>
 
-      <button disabled={!selected}>Vytvořit bod</button>
+      <button disabled={!selected || isPending}>Vytvořit bod</button>
       {!selected && triedSubmit && <p className="error">Než formulář odešlete, vyberte polohu na mapě.</p>}
     </form>
+    {toastVisible && <Toast message="Bod vytvořen" />}
+    </>
   );
 }

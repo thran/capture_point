@@ -1,8 +1,19 @@
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
 import CaptureClient from '@/components/CaptureClient';
 import { prisma } from '@/lib/db';
 import { sessionCookieName } from '@/lib/session';
+
+export async function generateMetadata({ params }: { params: { pointCode: string } }): Promise<Metadata> {
+  const token = cookies().get(sessionCookieName())?.value;
+  if (!token) return {};
+  const session = await prisma.deviceSession.findUnique({
+    where: { token },
+    select: { game: { select: { name: true } } },
+  });
+  return { title: session?.game.name ?? 'Hra' };
+}
 
 export default async function CapturePage({ params }: { params: { pointCode: string } }) {
   const token = cookies().get(sessionCookieName())?.value;
@@ -11,8 +22,8 @@ export default async function CapturePage({ params }: { params: { pointCode: str
     return (
       <div className="page">
         <div className="panel capture-card grid">
-          <h1>Naskenujte týmový QR kód</h1>
-          <p className="muted">Před zabíráním bodů se nejprve připojte k týmu naskenováním týmového QR kódu.</p>
+          <h1>Součást skautské hry</h1>
+          <p className="muted">Prosím nechte na místě. Místo brzo uklidníme.</p>
         </div>
       </div>
     );

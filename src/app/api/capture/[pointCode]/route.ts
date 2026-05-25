@@ -18,7 +18,7 @@ export async function POST(request: Request, { params }: { params: { pointCode: 
   const token = cookies().get(sessionCookieName())?.value;
 
   if (!token) {
-    return NextResponse.json({ error: 'Před zabíráním bodů naskenujte týmový QR kód.' }, { status: 401 });
+    return NextResponse.json({ error: 'Před obsaováním bodů naskenujte týmový QR kód.' }, { status: 401 });
   }
 
   const session = await prisma.deviceSession.findUnique({ where: { token }, include: { team: true } });
@@ -35,7 +35,7 @@ export async function POST(request: Request, { params }: { params: { pointCode: 
   }
 
   const point = await prisma.capturePoint.findFirst({ where: { gameId: game.id, code: params.pointCode } });
-  if (!point) return NextResponse.json({ error: 'Zabíraný bod nebyl nalezen.' }, { status: 404 });
+  if (!point) return NextResponse.json({ error: 'Obsazený bod nebyl nalezen.' }, { status: 404 });
 
   const hasGps =
     typeof body.latitude === 'number' &&
